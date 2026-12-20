@@ -118,7 +118,7 @@ Par OS, hors du repo (`~/.config/claude-worker/config.json`) :
 {
   "os_name": "fedora",
   "machine": "pc",
-  "projects_root": "/home/alexis/dev",
+  "projects_root": "/home/<username>/dev",
   "claude_flags": "--dangerously-skip-permissions",
   "notify_url": "https://ntfy.sh/<topic>"
 }
@@ -128,8 +128,24 @@ Par OS, hors du repo (`~/.config/claude-worker/config.json`) :
 
 Script qui connaît la correspondance entre nom d'OS et entrée de démarrage du firmware.
 
-- Linux : `sudo efibootmgr --bootnext <num> && sudo reboot`
-- Windows : `bcdedit /set {fwbootmgr} bootsequence {<guid>}` puis `shutdown /r /t 0`
+- Linux : `sudo efibootmgr --bootnext <num> && sudo systemctl reboot --check-inhibitors=no`
+- Windows : `bcdedit /set {fwbootmgr} bootsequence {<guid>}` puis `shutdown /r /f /t 0`
+
+Le redémarrage doit passer sans personne devant l'écran. `bcdedit` et `efibootmgr` ne
+choisissent que l'entrée du prochain démarrage : le redémarrage lui-même reste un
+redémarrage normal, que les programmes ouverts peuvent bloquer.
+
+- Windows : sans `/f`, un programme peut bloquer le redémarrage. Windows affiche alors
+  l'écran « ce programme empêche le redémarrage » et il faut cliquer « Redémarrer quand
+  même » (vu avec TeamViewer). `/f` ferme les programmes sans leur demander. Un `/t`
+  supérieur à 0 implique aussi `/f`, mais `/t 0` non : il faut l'écrire.
+- Linux : un programme peut poser un verrou d'inhibition (`systemd-inhibit`). Lancé
+  depuis un terminal (tmux), `systemctl reboot` en tient compte et échoue :
+  `--check-inhibitors=no` passe outre.
+- Un travail non sauvegardé dans un programme ouvert est perdu (le worker ne redémarre
+  déjà pas si `claude` tourne).
+- Après le mode à blanc, tester une fois pour de vrai depuis Windows avec TeamViewer lancé :
+  la machine doit changer d'OS sans écran de confirmation.
 
 Les numéros et GUID se lisent avec `efibootmgr -v` (Linux) et `bcdedit /enum firmware`
 (Windows). Ils sont propres à la machine : ils vont dans le script, jamais dans le JSON.
@@ -137,8 +153,12 @@ Les numéros et GUID se lisent avec `efibootmgr -v` (Linux) et `bcdedit /enum fi
 Linux : autoriser sans mot de passe uniquement ce qu'il faut (`/etc/sudoers.d/claude-worker`) :
 
 ```
-alexis ALL=(root) NOPASSWD: /usr/bin/efibootmgr, /usr/bin/systemctl reboot
+<username> ALL=(root) NOPASSWD: /usr/bin/efibootmgr, /usr/bin/systemctl reboot --check-inhibitors\=no
 ```
+
+sudo n'autorise que ces arguments exacts : la commande du script doit être la même, mot pour mot.
+Dans un fichier sudoers, un `=` dans les arguments s'écrit `\=` (le script, lui, écrit `=`).
+Vérifier avec `sudo visudo -c` après modification.
 
 ### 4. Lancement périodique
 
